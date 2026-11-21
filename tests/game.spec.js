@@ -24,7 +24,7 @@ test('LUMINARY Visual & Sound QA Sanity Check', async ({ page }) => {
   });
 
   // 2. Load the live Netlify application
-  const targetUrl = 'https://luminary-flight.netlify.app';
+  const targetUrl = 'https://roymootsana.art/luminary/';
   console.log(`Navigating to ${targetUrl}...`);
   await page.goto(targetUrl, { waitUntil: 'domcontentloaded', timeout: 45000 });
 
