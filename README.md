@@ -31,7 +31,7 @@ A caped hero, a neon city at dusk, and golden rings to chase. Walk the plaza, ju
 | <kbd>H</kbd> | Show / hide controls |
 | <kbd>Esc</kbd> | Release the mouse |
 
-Touch devices get a joystick, altitude buttons, boost/brake, and optional gyro steering.
+Touch devices get a joystick, altitude buttons, boost/brake, and optional gyro steering (tilt adds to where you are already looking).
 
 ---
 
