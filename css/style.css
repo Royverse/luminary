@@ -391,8 +391,33 @@ canvas { display: block; }
 .mob-btn.gyro-on, .mob-btn.wing-active { color: var(--primary); border-color: rgba(0, 240, 255, 0.5); background: rgba(0, 240, 255, 0.1); }
 .mob-btn.cape-active { color: var(--danger); border-color: rgba(255, 0, 85, 0.4); background: rgba(255, 0, 85, 0.08); }
 
-@media (max-width: 900px) and (pointer: coarse) {
+@media (pointer: coarse) {
     body.playing #mobile-controls { display: block; }
+    .race-compass { top: 104px; bottom: auto; }
+}
+
+/* Narrow screens: a full row would sit on the joystick, so the buttons stack under the right thumb */
+@media (max-width: 640px) and (pointer: coarse) {
+    #joystick-zone { left: 18px; }
+    #mobile-action-row {
+        left: auto;
+        right: 16px;
+        transform: none;
+        display: grid;
+        grid-template-columns: 66px 80px;
+        gap: 82px 12px;
+        place-items: center;
+        pointer-events: none;
+    }
+    #mobile-action-row .mob-btn { pointer-events: auto; }
+    #gyro-btn     { order: 1; }
+    #wings-mob-btn { order: 2; }
+    #brake-btn    { order: 3; }
+    #boost-btn    { order: 4; }
+    #alt-cluster { right: 23px; bottom: 122px; flex-direction: row-reverse; gap: 14px; }
+}
+
+@media (max-width: 900px) and (pointer: coarse) {
     #hud { top: 12px; left: 12px; }
     .hud-card { padding: 8px 12px; }
     .hud-rings { font-size: 1.2rem; }
