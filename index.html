@@ -250,7 +250,7 @@
             <path d="M50 32 L70 50 L50 68 L30 50 Z" fill="url(#lg)" opacity="0.85"/>
         </svg>
         <h1>LUMINARY</h1>
-        <p>FLY THE CITY</p>
+        <p>LIGHT THE CITY</p>
         <div id="lobby-panel" class="lobby-glass-panel">
             <input type="text" id="nickname-input" placeholder="YOUR NAME" maxlength="12" autocomplete="off" />
             <div class="lobby-row" id="room-controls-row">
@@ -287,15 +287,16 @@
     <!-- ── HUD ───────────────────────────────────────────────── -->
     <div id="hud">
         <div class="hud-card" id="ui-rings-card">
-            <div class="hud-label">Rings</div>
-            <div class="hud-rings"><span id="ui-score">0</span><span class="hud-total"> / <span id="ui-total">150</span></span></div>
+            <div class="hud-label">Districts lit</div>
+            <div class="hud-rings"><span id="ui-score">0</span><span class="hud-total"> / <span id="ui-total">10</span></span></div>
             <div class="hud-stats">
                 <span><b id="ui-speed">0</b> km/h</span>
                 <span><b id="ui-alt">0</b> m</span>
-                <span>best <b id="ui-best">0</b></span>
+                <span><b id="ui-time">0:00</b></span>
             </div>
         </div>
         <div id="ui-streak" class="fade"></div>
+        <div id="ui-toast" class="fade" role="status" aria-live="polite"></div>
         <div class="hud-card" id="ui-players-panel" hidden>
             <div class="hud-label">Racers</div>
             <div id="ui-players-list"></div>
@@ -313,7 +314,18 @@
             <div class="ctrl-row"><span class="key">C</span>Brake</div>
             <div class="ctrl-row"><span class="key">T</span>Wings / cape</div>
             <div class="ctrl-row"><span class="key">Alt</span>Look around (hold)</div>
-            <div class="help-foot">Fly through the golden rings · <span class="key">H</span> hides this</div>
+            <div class="help-foot">Fly a chain of rings to bring a district's lights back · <span class="key">H</span> hides this</div>
+        </div>
+    </div>
+    <div id="finale" class="fade" hidden>
+        <div class="finale-card">
+            <div class="hud-label">The city is lit</div>
+            <div id="finale-time">0:00</div>
+            <div id="finale-best"></div>
+            <div class="lobby-row">
+                <button id="stay-btn" class="lobby-btn">KEEP FLYING</button>
+                <button id="again-btn" class="lobby-btn secondary">NEW CITY</button>
+            </div>
         </div>
     </div>
     <div id="help-hint" class="fade"><span class="key">H</span> controls</div>

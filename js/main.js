@@ -21,6 +21,15 @@ const input = new InputManager(state);
 let multiplayer = null;
 let launched = false;
 
+// The city is built straight away and flown over behind the title. Its seed is
+// also the room name if you host a race, so a friend who joins gets this city.
+const room = new URLSearchParams(location.search).get('room');
+const seed = room || `stellar-${1000 + Math.floor(Math.random() * 9000)}`;
+state.random = createPRNG(seed);
+const engine = new GameEngine(state, audio, ui, input);
+engine.attract();
+if (new URLSearchParams(location.search).has('debug')) window.luminary = { state, engine };
+
 // Browsers only allow audio after a user gesture.
 for (const type of ['pointerdown', 'keydown', 'touchstart']) addEventListener(type, () => audio.unlock(), { passive: true });
 
@@ -36,14 +45,10 @@ nick.addEventListener('input', () => {
 });
 
 // ── Routes ───────────────────────────────────────────────────────────
-const room = new URLSearchParams(location.search).get('room');
 if (room) {
     openLobby(room, false);
 } else {
-    $('start-btn').addEventListener('click', () => {
-        state.random = createPRNG(String(Math.random()));
-        launch();
-    });
+    $('start-btn').addEventListener('click', launch);
     $('host-mp-btn').addEventListener('click', hostRoom);
     $('launch-mp-btn').addEventListener('click', () => {
         multiplayer.sendStart();
@@ -59,7 +64,7 @@ $('copy-url-btn').addEventListener('click', async () => {
 });
 
 function openLobby(roomID, isHost) {
-    Object.assign(state, { isMultiplayer: true, isHost, roomID, random: createPRNG(roomID) });
+    Object.assign(state, { isMultiplayer: true, isHost, roomID });
     $('room-controls-row').hidden = true;
     $('mp-lobby-details').hidden = false;
     multiplayer = new MultiplayerManager(state, ui);
@@ -72,7 +77,7 @@ function hostRoom() {
         nick.value = `PILOT-${100 + Math.floor(Math.random() * 900)}`;
         nick.dispatchEvent(new Event('input'));
     }
-    const roomID = `stellar-${1000 + Math.floor(Math.random() * 9000)}`;
+    const roomID = seed;
     openLobby(roomID, true);
     $('share-url-input').value = `${location.origin}${location.pathname}?room=${roomID}`;
     $('lobby-share-box').hidden = false;
@@ -89,8 +94,9 @@ function launch() {
 
     audio.unlock();
     ui.show();
-    const engine = new GameEngine(state, audio, ui, input);
-    multiplayer?.attach(engine);
     engine.start();
-    if (new URLSearchParams(location.search).has('debug')) window.luminary = { state, engine };
+    multiplayer?.attach(engine);
 }
+
+$('again-btn')?.addEventListener('click', () => location.reload());
+$('stay-btn')?.addEventListener('click', () => ui.hideFinale());

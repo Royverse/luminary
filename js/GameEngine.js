@@ -1,15 +1,28 @@
 /**
- * js/GameEngine.js — Renderer, scene, and the frame loop.
+ * js/GameEngine.js — Renderer, scene, post-processing and the frame loop.
  *
  * Frame order: Physics → Race → Animation (pose, cape, effects) → Rings →
- * Multiplayer → Camera → Audio → HUD → render.
+ * Power → World → Multiplayer → Camera → Audio → HUD → render.
+ *
+ * Before launch the engine runs in attract mode: the city is built and a slow
+ * aerial camera drifts over it behind the title screen.
+ *
+ * Quality is adaptive: the engine starts at the device's pixel ratio (capped)
+ * with bloom, watches the median frame time, and steps down (pixel ratio, then
+ * bloom) until the frame fits. It never steps back up, so it can't oscillate.
  *
  * @ai-context
- *   OWNS      : renderer, scene, camera, clock; construction order; event wiring
- *               between Physics and the feedback systems (effects, audio, camera, HUD).
+ *   OWNS      : renderer, composer, scene, camera, clock; construction order; event wiring
+ *               between Physics / Rings and the feedback systems (effects, audio, camera, HUD).
+ *   API       : attract(), start(), quality (current level index).
  */
 import * as THREE from 'three';
-import { Environment }      from './world/Environment.js';
+import { EffectComposer }   from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass }       from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass }  from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass }       from 'three/addons/postprocessing/OutputPass.js';
+import { Power }            from './world/Power.js';
+import { Environment, SUN_DIR } from './world/Environment.js';
 import { CityGenerator }    from './world/CityGenerator.js';
 import { Collectibles }     from './world/Collectibles.js';
 import { CharacterRig }     from './entities/CharacterRig.js';
@@ -19,6 +32,17 @@ import { CameraController } from './systems/CameraController.js';
 import { RaceManager }      from './systems/RaceManager.js';
 
 const _hero = new THREE.Vector3();
+const _look = new THREE.Vector3();
+const DISTRICT_RADIUS = 760;
+
+const LEVELS = [
+    { dpr: 2,    bloom: true },
+    { dpr: 1.5,  bloom: true },
+    { dpr: 1.25, bloom: true },
+    { dpr: 1,    bloom: true },
+    { dpr: 1,    bloom: false },
+    { dpr: 0.75, bloom: false },
+];
 
 export class GameEngine {
     constructor(state, audio, ui, input) {
@@ -26,26 +50,33 @@ export class GameEngine {
         this.audio = audio;
         this.ui    = ui;
         this.input = input;
+        this.flightTime = 0;
 
-        this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
-        this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
-        this.renderer.setSize(innerWidth, innerHeight);
+        const touch = matchMedia('(pointer: coarse)').matches;
+        this.renderer = new THREE.WebGLRenderer({ antialias: !touch, powerPreference: 'high-performance' });
         this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-        this.renderer.toneMappingExposure = 0.6;
+        this.renderer.toneMappingExposure = 0.85;
         document.body.appendChild(this.renderer.domElement);
 
         this.scene = new THREE.Scene();
-        this.scene.fog = new THREE.FogExp2(0x05060f, 0.00042);
         this.camera = new THREE.PerspectiveCamera(70, innerWidth / innerHeight, 0.3, 9000);
 
-        addEventListener('resize', () => {
-            this.camera.aspect = innerWidth / innerHeight;
-            this.camera.updateProjectionMatrix();
-            this.renderer.setSize(innerWidth, innerHeight);
-        });
+        this.composer = new EffectComposer(this.renderer, new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: touch ? 0 : 4 }));
+        this.composer.addPass(new RenderPass(this.scene, this.camera));
+        this.bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.5, 0.45, 1.05);
+        this.composer.addPass(this.bloom);
+        this.composer.addPass(new OutputPass());
 
-        this.environment = new Environment(this.scene, this.renderer);
-        this.city        = new CityGenerator(this.scene, state);
+        const cap = Math.min(devicePixelRatio || 1, touch ? 1.5 : 2);
+        this.quality = LEVELS.findIndex(l => l.dpr <= cap);
+        this._frameTimes = [];
+        this._warmup = 2;
+        this._applyQuality();
+        addEventListener('resize', () => this._applyQuality());
+
+        this.power       = new Power();
+        this.environment = new Environment(this.scene, this.renderer, this.power);
+        this.city        = new CityGenerator(this.scene, state, this.power);
         this.rig         = new CharacterRig(this.scene);
         this.animation   = new Animation(state, this.rig, this.scene);
         this.cameraCtl   = new CameraController(this.scene, this.camera, state, this.rig);
@@ -53,6 +84,7 @@ export class GameEngine {
             audio.playCollect(combo);
             ui.ringCollected(combo);
         });
+        this.collectibles.onChainDone = (chain, at) => this._districtLit(at);
         this.physics = new Physics(state, this.rig, {
             boost: () => {
                 this.animation.shockwave();
@@ -73,32 +105,111 @@ export class GameEngine {
         });
 
         input.attachRenderer(this.renderer.domElement);
-        this.race = state.isMultiplayer ? new RaceManager(state, this.scene, this.rig, ui) : null;
+        this.race = null;
         this.multiplayer = null;
+        this.clock = new THREE.Clock();
+        this.time = 0;
+    }
+
+    _applyQuality() {
+        const l = LEVELS[this.quality];
+        const dpr = Math.min(l.dpr, devicePixelRatio || 1) || 1;
+        this.renderer.setPixelRatio(dpr);
+        this.renderer.setSize(innerWidth, innerHeight);
+        this.composer.setPixelRatio(dpr);
+        this.composer.setSize(innerWidth, innerHeight);
+        this.bloom.enabled = l.bloom;
+        this.camera.aspect = innerWidth / innerHeight;
+        this.camera.updateProjectionMatrix();
+    }
+
+    /** Median frame time over ~1 s; step down a level while it is over budget. */
+    _watchQuality(dt) {
+        if ((this._warmup -= dt) > 0 || this.quality >= LEVELS.length - 1) return;
+        this._frameTimes.push(dt);
+        if (this._frameTimes.length < 50) return;
+        const median = this._frameTimes.sort((a, b) => a - b)[25];
+        this._frameTimes.length = 0;
+        if (median > 1 / 45) {
+            this.quality++;
+            this._applyQuality();
+            this._warmup = 1;
+        }
+    }
+
+    /** Fly-over behind the title screen. */
+    attract() {
+        this.renderer.setAnimationLoop(() => {
+            const dt = Math.min(this.clock.getDelta(), 0.1);
+            this.time += dt;
+            const a = this.time * 0.035;
+            // Drift high over the avenue, looking down it into the sunset
+            this.camera.position.set(Math.sin(a) * 260, 230 + Math.sin(a * 1.7) * 25, 520 + Math.cos(a) * 120);
+            _look.set(SUN_DIR.x * 1200, 40, SUN_DIR.z * 1200 - 200);
+            this.camera.lookAt(_look);
+            this.collectibles.update(dt, this.time, this.rig.centerWorld(_hero));
+            this._world(dt, _hero);
+            this._render(dt);
+        });
     }
 
     start() {
-        this.clock = new THREE.Clock();
+        this.race = this.state.isMultiplayer ? new RaceManager(this.state, this.scene, this.rig, this.ui) : null;
         this.race?.startRace();
+        this.clock.getDelta();
         this.renderer.setAnimationLoop(() => this._frame());
+    }
+
+    _districtLit(at) {
+        const s = this.state;
+        const all = s.districtsLit >= s.totalDistricts;
+        if (all) this.power.finale(at.x, at.z);
+        else this.power.light(at.x, at.z, DISTRICT_RADIUS);
+        this.audio.playDistrict(all);
+        this.cameraCtl.addTrauma(0.12);
+        this.ui.districtLit(s.districtsLit, s.totalDistricts);
+        if (all && !s.isMultiplayer) {
+            const t = this.flightTime;
+            const best = s.bestCityTime === 0 || t < s.bestCityTime;
+            if (best) {
+                s.bestCityTime = t;
+                try { localStorage.setItem('luminary_best_city', t.toFixed(1)); } catch { /* storage blocked */ }
+            }
+            setTimeout(() => this.ui.finale(t, s.bestCityTime, best), 2600);
+        }
+    }
+
+    _world(dt, hero) {
+        this.power.update(dt);
+        const scale = this.renderer.domElement.height / (2 * Math.tan(THREE.MathUtils.degToRad(this.camera.fov) / 2));
+        this.environment.update(hero, this.time, scale);
+        this.city.update(this.time, scale);
+    }
+
+    _render(dt) {
+        this._watchQuality(dt);
+        if (this.bloom.enabled) this.composer.render(dt);
+        else this.renderer.render(this.scene, this.camera);
     }
 
     _frame() {
         const dt = Math.min(this.clock.getDelta(), 0.1);
-        const time = this.clock.elapsedTime;
+        this.time += dt;
+        const time = this.time;
         const s = this.state;
+        if (s.districtsLit < s.totalDistricts) this.flightTime += dt;
 
         s.showWings !== this.rig.wings.visible && this.rig.setWingsVisible(s.showWings);
         this.physics.update(dt);
         this.race?.update(dt);
         this.animation.update(dt, time);
         this.collectibles.update(dt, time, this.rig.centerWorld(_hero));
-        this.environment.update(_hero);
+        this._world(dt, _hero);
         this.multiplayer?.update(dt, this.camera);
         this.cameraCtl.update(dt, time);
         this.audio.update(dt, s);
-        this.ui.update(dt, s);
+        this.ui.update(dt, s, this.flightTime);
 
-        this.renderer.render(this.scene, this.camera);
+        this._render(dt);
     }
 }

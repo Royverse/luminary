@@ -96,7 +96,7 @@ export class Animation {
         this.rig   = rig;
         this.scene = scene;
 
-        this.trail = new Trail(scene, 0x39d8ff);
+        this.trail = new Trail(scene, 0xffc27a);
         this._buildShockwaves();
         this._buildDust();
         this._buildShadow();
@@ -107,7 +107,7 @@ export class Animation {
         for (let i = 0; i < 2; i++) {
             const ring = new THREE.Mesh(
                 new THREE.TorusGeometry(1, 0.06, 8, 64),
-                new THREE.MeshBasicMaterial({ color: 0x9ff0ff, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false }),
+                new THREE.MeshBasicMaterial({ color: 0xffe2b0, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false }),
             );
             ring.visible = false;
             this.scene.add(ring);

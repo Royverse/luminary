@@ -26,13 +26,13 @@ export const CHAR_SCALE = 1.6;
 export const HIP_Y = 0.95;
 
 const PALETTE = {
-    suit:   0x2748b8,
-    mask:   0x16265e,
-    accent: 0xc4122f,   // boots, gloves and cape share one crimson
+    suit:   0x1b2945,   // night blue
+    mask:   0x111823,
+    accent: 0x0f6f67,   // boots, gloves and cape share one deep teal
     gold:   0xe2aa36,
     skin:   0xeebd97,
     hair:   0x21160f,
-    glow:   0x7ff4ff,
+    glow:   0xffc977,   // the emblem carries a warm light
 };
 
 /** Adds a view-dependent rim light so the hero separates from the dark city. */
@@ -134,9 +134,9 @@ export class CharacterRig {
         const std = (color, roughness, metalness = 0) =>
             new THREE.MeshStandardMaterial({ color, roughness, metalness });
         this.mats = {
-            suit:   withRim(std(PALETTE.suit, 0.42, 0.18), 0x5fd3ff, 3.2, 0.32),
-            mask:   withRim(std(PALETTE.mask, 0.35, 0.2), 0x5fd3ff, 3, 0.35),
-            accent: withRim(std(PALETTE.accent, 0.48, 0.1), 0xff6a7a, 3.2, 0.3),
+            suit:   withRim(std(PALETTE.suit, 0.42, 0.18), 0xffb27a, 3.4, 0.22),
+            mask:   withRim(std(PALETTE.mask, 0.35, 0.2), 0xffb27a, 3, 0.35),
+            accent: withRim(std(PALETTE.accent, 0.48, 0.1), 0x6ff0dc, 3.2, 0.3),
             gold:   std(PALETTE.gold, 0.3, 0.85),
             skin:   withRim(std(PALETTE.skin, 0.55), 0xffc9a8, 3, 0.25),
             hair:   withRim(std(PALETTE.hair, 0.7), 0x6f8cff, 3, 0.3),
@@ -303,7 +303,7 @@ export class CharacterRig {
         this.wingUniforms = {
             time:  { value: 0 },
             boost: { value: 0 },
-            color: { value: new THREE.Color(0x2ee6ff) },
+            color: { value: new THREE.Color(0xffb347) },
         };
         const mat = new THREE.ShaderMaterial({
             uniforms: this.wingUniforms,
@@ -331,7 +331,7 @@ export class CharacterRig {
                     float shape = smoothstep(0.0, 0.06, edge) * smoothstep(1.0, 0.9, vUv.y) * smoothstep(1.0, 0.8, vUv.x);
                     float shimmer = 0.75 + 0.25 * sin(vUv.x * 14.0 - time * 4.0);
                     float glow = (0.35 + 0.65 * vUv.y) * shimmer;
-                    vec3 c = mix(color, vec3(1.0, 0.25, 0.6), boost * vUv.x);
+                    vec3 c = mix(color, vec3(1.0, 0.93, 0.8), boost * vUv.x);
                     gl_FragColor = vec4(c * glow, shape * (0.5 + 0.5 * boost));
                 }`,
         });

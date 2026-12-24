@@ -24,6 +24,16 @@ fights the player. Prefer tuning or removing over adding.
 * Smoothing is framerate-independent: `v += (target - v) * damp(k, dt)`.
 * Shared helpers live in `js/core/math.js` — never import from `main.js`.
 
+## Light the city
+
+`Power.js` holds up to 12 waves (x, z, start, radius) as shared uniforms plus a
+`cityPower(xz)` GLSL function; towers, ground lamps and traffic all read it.
+Ten chains of six rings (`state.totalDistricts`), one beam per dark chain;
+finishing a chain calls `GameEngine._districtLit` → a 760 m wave; the last one
+lights everything and shows the finale (best time in `luminary_best_city`).
+The engine is built at page load and runs `attract()` behind the title; its seed
+is also the room name for a hosted race. Quality steps down by median frame time.
+
 ## Frame loop (`GameEngine._frame`)
 
 ```

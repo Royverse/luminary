@@ -1,24 +1,27 @@
 /**
  * js/ui/UIManager.js — All in-game DOM writes (HUD, help, prompts, flashes).
  *
- * The HUD is deliberately small: rings, speed, altitude, best. The controls
+ * The HUD is deliberately small: districts lit, speed, altitude, time. The controls
  * card shows at launch, tucks itself away after a while, and H brings it back.
  *
  * @ai-context
- *   API     : show(), update(dt, state), ringCollected(combo), flashImpact(strength),
+ *   API     : show(), update(dt, state, flightTime), ringCollected(combo), flashImpact(strength),
+ *             districtLit(n, total), finale(time, best, isBest), hideFinale(),
  *             setPlayers([{name, speed, you}]), setModal(bool).
- *   READS   : state.velocity, score/highScore/totalRings, showHelp, pointerLocked,
+ *   READS   : state.velocity, districtsLit/totalDistricts, showHelp, pointerLocked,
  *             currentState, showWings.
  */
 import { clamp, damp } from '../core/math.js';
 
 const HELP_AUTO_HIDE = 15;
+export const clock = t => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
 
 export class UIManager {
     constructor() {
         const $ = id => document.getElementById(id);
         this.el = {
-            hud: $('hud'), score: $('ui-score'), total: $('ui-total'), best: $('ui-best'),
+            hud: $('hud'), score: $('ui-score'), total: $('ui-total'), time: $('ui-time'),
+            toast: $('ui-toast'), finale: $('finale'), finaleTime: $('finale-time'), finaleBest: $('finale-best'),
             speed: $('ui-speed'), alt: $('ui-alt'), streak: $('ui-streak'), ringsCard: $('ui-rings-card'),
             help: $('help'), helpHint: $('help-hint'), prompt: $('click-prompt'),
             boost: $('boost-vignette'), impact: $('impact-flash'),
@@ -51,7 +54,7 @@ export class UIManager {
         if (el && el.classList.contains('shown') !== on) el.classList.toggle('shown', on);
     }
 
-    update(dt, s) {
+    update(dt, s, flightTime = 0) {
         const S = s.STATES;
         this.playTime += dt;
 
@@ -59,14 +62,14 @@ export class UIManager {
         this.alt   += (Math.max(0, s.altitude) - this.alt) * damp(8, dt);
         this._text('speed', String(Math.round(this.speed)));
         this._text('alt', String(Math.round(this.alt)));
-        this._text('score', String(s.score));
-        this._text('total', String(s.totalRings));
-        this._text('best', String(s.highScore));
+        this._text('score', String(s.districtsLit));
+        this._text('total', String(s.totalDistricts));
+        this._text('time', clock(flightTime));
 
         if (this.playTime > HELP_AUTO_HIDE && !this._autoHid) { s.showHelp = false; this._autoHid = true; }
         this._visible(this.el.help, s.showHelp && !this.touch);
         this._visible(this.el.helpHint, !s.showHelp && !this.touch);
-        this._visible(this.el.prompt, !this.touch && !s.pointerLocked && !this.modal);
+        this._visible(this.el.prompt, !this.touch && !s.pointerLocked && !this.modal && !this.finaleShown);
 
         const fast = s.currentState === S.SUPERSONIC || s.currentState === S.POWERDIVE;
         const vig = fast ? clamp(s.velocity.length() / s.boostSpeedCap, 0, 0.8) : 0;
@@ -92,6 +95,29 @@ export class UIManager {
             clearTimeout(this._streakTO);
             this._streakTO = setTimeout(() => this._visible(this.el.streak, false), 1800);
         }
+    }
+
+    districtLit(n, total) {
+        const el = this.el.toast;
+        el.textContent = n >= total ? 'The whole city has power' : `District lit · ${n} of ${total}`;
+        this._visible(el, true);
+        clearTimeout(this._toastTO);
+        this._toastTO = setTimeout(() => this._visible(el, false), 2600);
+    }
+
+    finale(time, best, isBest) {
+        this.el.finaleTime.textContent = clock(time);
+        this.el.finaleBest.textContent = isBest ? 'Your best yet' : `Best ${clock(best)}`;
+        this.el.finale.hidden = false;
+        this.finaleShown = true;
+        requestAnimationFrame(() => this._visible(this.el.finale, true));
+        if (document.pointerLockElement) document.exitPointerLock();
+    }
+
+    hideFinale() {
+        this._visible(this.el.finale, false);
+        this.finaleShown = false;
+        setTimeout(() => { this.el.finale.hidden = true; }, 400);
     }
 
     flashImpact(strength) {

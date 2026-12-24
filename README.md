@@ -1,6 +1,6 @@
 # ⚡ LUMINARY
 
-A caped hero, a neon city at dusk, and golden rings to chase. Walk the plaza, jump, take off, and fly — solo or racing a friend. Built with vanilla **Three.js** and plain ES modules; no build step.
+A caped hero and a city at dusk whose power is out. Each chain of six golden rings you fly sends the power back to its district: windows, shopfronts, street lamps and traffic come on in a wave from the last ring. Light all ten districts and the whole city comes on. Solo or racing a friend. Built with vanilla **Three.js** and plain ES modules; no build step.
 
 ---
 
@@ -11,7 +11,8 @@ A caped hero, a neon city at dusk, and golden rings to chase. Walk the plaza, ju
 * **Flight that feels good** — look up to climb, click to boost into supersonic, `C` to brake, hover when you let go.
 * **A calm, modern chase camera** — spring-arm follow with capped lag, collision against buildings, event-driven shake only (landings, crashes, boost), and a comfortable FOV.
 * **A real city** — a street grid with avenues, an open plaza at the spawn, and towers with properly sized floors of lit windows.
-* **Rings as fly-through chains** — the first chain leads you down the avenue from the plaza; each ring in a streak climbs a musical scale.
+* **Light the city** — ten chains of rings, one per district, each marked by a beam of light. Fly a chain and its district powers up in a wave (`js/world/Power.js`; every shader that glows reads the same wave). Your time to light the whole city is kept as a best.
+* **Dusk light** — the sun sits at the end of the spawn avenue; a height fog fills the streets and takes the sun's colour; windows are drawn per bay in the shader (dark panes reflect the sky); bloom, with quality that steps down on slower devices.
 * **Serverless multiplayer races** — WebRTC via Trystero over public Nostr relays. The room ID seeds the city, so everyone flies the same world.
 
 ---
