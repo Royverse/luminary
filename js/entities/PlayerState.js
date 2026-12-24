@@ -66,7 +66,10 @@ export class PlayerState {
         // ── Rings (Collectibles) ──────────────────────────────────────
         this.score           = 0;
         this.highScore       = parseInt(stored('luminary_highscore', '0'), 10) || 0;
-        this.totalRings      = 150;
+        this.totalRings      = 60;
+        this.totalDistricts  = 10;    // one chain of six rings per district
+        this.districtsLit    = 0;
+        this.bestCityTime    = parseFloat(stored('luminary_best_city', '0')) || 0;
         this.comboCount      = 0;
         this.lastCollectTime = 0;
 

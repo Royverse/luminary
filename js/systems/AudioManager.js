@@ -93,6 +93,36 @@ export class AudioManager {
         }
     }
 
+    /**
+     * A district gets its power back: a low hum that swells into a warm major
+     * chord, with a soft shimmer on top. The whole city gets a wider, longer one.
+     */
+    playDistrict(all = false) {
+        if (!this.ready) return;
+        const ctx = this.ctx, t = ctx.currentTime, len = all ? 5 : 2.8;
+        const out = ctx.createGain();
+        out.gain.value = all ? 0.32 : 0.24;
+        const lp = ctx.createBiquadFilter();
+        lp.type = 'lowpass';
+        lp.frequency.setValueAtTime(300, t);
+        lp.frequency.exponentialRampToValueAtTime(all ? 5200 : 3200, t + 0.9);
+        lp.connect(out).connect(this.master);
+        const notes = all ? [0, 7, 12, 16, 19, 24, 28] : [0, 7, 12, 16, 19];
+        notes.forEach((n, i) => {
+            const o = ctx.createOscillator(), g = ctx.createGain();
+            o.type = i === 0 ? 'sine' : 'triangle';
+            o.frequency.value = 98 * Math.pow(2, n / 12);
+            o.detune.value = (i % 2 ? 4 : -4);
+            const at = t + i * 0.06;
+            g.gain.setValueAtTime(0.0001, at);
+            g.gain.exponentialRampToValueAtTime(i === 0 ? 0.5 : 0.22, at + 0.5);
+            g.gain.exponentialRampToValueAtTime(0.0001, at + len);
+            o.connect(g).connect(lp);
+            o.start(at); o.stop(at + len + 0.05);
+        });
+        this._noiseBurst(t + 0.15, 6000, 2500, 1.2, 0.05);
+    }
+
     /** Low thud for landings and wall hits. */
     playImpact(strength) {
         if (!this.ready) return;
