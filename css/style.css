@@ -87,7 +87,8 @@ canvas { display: block; }
     font-size: 0.72rem;
     letter-spacing: 0.35em;
     text-indent: 0.35em;
-    color: var(--muted);
+    color: #e6edf5;
+    text-shadow: 0 0 14px rgba(3, 4, 11, 0.9), 0 1px 3px rgba(3, 4, 11, 0.8);
 }
 
 .lobby-glass-panel {
