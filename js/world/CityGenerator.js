@@ -38,6 +38,8 @@ export function blockCenters() {
     return out.sort((a, b) => a - b);
 }
 
+const RESORT = 60;                                // metres the camera moves before the towers are re-sorted
+
 export class CityGenerator {
     constructor(scene, state, power) {
         this.scene = scene;
@@ -64,16 +66,19 @@ export class CityGenerator {
         // smaller than a pixel, the pattern fades to its average so it never shimmers.
         mat.onBeforeCompile = shader => {
             Object.assign(shader.uniforms, power.uniforms);
-            const decl = 'varying vec3 vCityPos;\nvarying vec3 vCityNormal;\nflat varying float vCitySeed;\nflat varying float vCityH;';
+            const decl = 'varying vec3 vCityPos;\nvarying vec3 vCityNormal;\nvarying float vCityPower;\nflat varying float vCitySeed;\nflat varying float vCityH;';
             shader.vertexShader = shader.vertexShader
-                .replace('#include <common>', `#include <common>\n${decl}`)
+                .replace('#include <common>', `#include <common>\n${decl}\n${POWER_GLSL}`)
                 .replace('#include <begin_vertex>', `#include <begin_vertex>
                     vCityPos = (modelMatrix * instanceMatrix * vec4(position, 1.0)).xyz;
                     vCityNormal = normal;
                     vCityH = instanceMatrix[1][1];
+                    // Power per corner, not per pixel: a tower is narrower than the
+                    // 90 m wave front, so the blend across a wall looks the same.
+                    vCityPower = cityPower(vCityPos.xz);
                     vCitySeed = fract(sin(dot(floor(instanceMatrix[3].xz), vec2(12.9898, 78.233))) * 43758.5453);`);
             shader.fragmentShader = shader.fragmentShader
-                .replace('#include <common>', `#include <common>\n${decl}\n${POWER_GLSL}
+                .replace('#include <common>', `#include <common>\n${decl}
                     float cityHash(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }`)
                 .replace('#include <color_fragment>', `#include <color_fragment>
                     float wallMask = 1.0 - step(0.5, abs(vCityNormal.y));
@@ -89,7 +94,7 @@ export class CityGenerator {
                     float h1 = cityHash(wid + floor(vCitySeed * 997.0));
                     float h2 = cityHash(wid.yx + 0.5 + floor(vCitySeed * 313.0));
                     float floorH = cityHash(vec2(wid.y, floor(vCitySeed * 531.0)));
-                    float pw = cityPower(vCityPos.xz);
+                    float pw = vCityPower;
                     float occupancy = mix(0.3, 0.75, step(0.82, floorH)) * step(0.15, floorH);
                     float always = step(h1, 0.045);
                     float powered = step(h1, occupancy) * step(h2 * 0.92 + 0.04, pw);
@@ -153,20 +158,19 @@ export class CityGenerator {
 
         const geo = new THREE.BoxGeometry(1, 1, 1);
         geo.translate(0, 0.5, 0);
+        // A box's bottom face is never seen (it sits on the ground): drop it.
+        geo.setIndex(Array.from(geo.index.array).filter((_, i, a) => {
+            const t = Math.floor(i / 3) * 3;
+            return !(geo.attributes.normal.getY(a[t]) < -0.5);
+        }));
+        geo.clearGroups();
 
         const centers = blockCenters();
-        const cells = [];
+        const towers = [];
+        const tops = [];
+        const col = new THREE.Color();
         for (const x of centers) for (const z of centers) {
             if (Math.hypot(x, z) < CITY.PLAZA) continue;
-            cells.push([x, z]);
-        }
-
-        this.city = new THREE.InstancedMesh(geo, mat, cells.length);
-        const dummy = new THREE.Object3D();
-        const col = new THREE.Color();
-        const tops = [];
-        let n = 0;
-        for (const [x, z] of cells) {
             if (R() < 0.08) continue;                        // the odd empty lot
             const d = Math.hypot(x, z);
             const core = Math.max(0, 1 - d / 1800);
@@ -174,29 +178,64 @@ export class CityGenerator {
             const w = 28 + R() * 18, depth = 28 + R() * 18;
             const ox = (R() - 0.5) * (CITY.BLOCK - w), oz = (R() - 0.5) * (CITY.BLOCK - depth);
             const cx = x + ox, cz = z + oz;
-
-            dummy.position.set(cx, 0, cz);
-            dummy.scale.set(w, h, depth);
-            dummy.updateMatrix();
-            this.city.setMatrixAt(n, dummy.matrix);
             // Mostly cool blue-grey glass towers, with some warm stone among them
             const stone = R() < 0.3;
             col.setHSL(stone ? 0.07 + R() * 0.04 : 0.6 + (R() - 0.5) * 0.08, stone ? 0.2 : 0.2, (stone ? 0.14 : 0.08) + R() * 0.1);
-            this.city.setColorAt(n, col);
-            n++;
+            towers.push({ cx, cz, w, h, depth, r: col.r, g: col.g, b: col.b });
 
             if (h > 130) tops.push(new THREE.Vector3(cx, h + 1.5, cz));
             this._addToGrid({ cx, cz, minX: cx - w / 2, maxX: cx + w / 2, minZ: cz - depth / 2, maxZ: cz + depth / 2, maxY: h });
         }
-        this.city.count = n;
-        this.city.instanceMatrix.needsUpdate = true;
-        this.city.instanceColor.needsUpdate = true;
+
+        // All towers in one instanced mesh, kept in near-to-far order from the
+        // camera (see _sort): the depth test then throws away hidden walls before
+        // their windows are shaded, instead of shading each pixel several times.
+        const n = towers.length;
+        this.towerCount = n;
+        this._mat = new Float32Array(n * 16);
+        this._col = new Float32Array(n * 3);
+        this._pos = new Float32Array(n * 2);
+        const m = new THREE.Matrix4();
+        towers.forEach((t, i) => {
+            m.makeScale(t.w, t.h, t.depth).setPosition(t.cx, 0, t.cz);
+            m.toArray(this._mat, i * 16);
+            this._col.set([t.r, t.g, t.b], i * 3);
+            this._pos[i * 2] = t.cx; this._pos[i * 2 + 1] = t.cz;
+        });
+        this._keys = new Float64Array(n);
+        this.city = new THREE.InstancedMesh(geo, mat, n);
+        this.city.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(n * 3), 3);
+        this.city.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+        this.city.instanceColor.setUsage(THREE.DynamicDrawUsage);
+        this._sortedAt = new THREE.Vector2(Infinity, Infinity);
+        this._sort(0, 0);
         this.city.computeBoundingSphere();
         this.scene.add(this.city);
         this._beacons(tops);
     }
 
-    update(time, scale) {
+    /** Re-order the towers nearest first, seen from (x, z). */
+    _sort(x, z) {
+        this._sortedAt.set(x, z);
+        const n = this.towerCount, keys = this._keys, pos = this._pos;
+        for (let i = 0; i < n; i++) {
+            keys[i] = Math.floor(Math.hypot(pos[i * 2] - x, pos[i * 2 + 1] - z)) * 16384 + i;
+        }
+        keys.sort();
+        const dm = this.city.instanceMatrix.array, dc = this.city.instanceColor.array;
+        for (let k = 0; k < n; k++) {
+            const i = keys[k] % 16384;
+            dm.set(this._mat.subarray(i * 16, i * 16 + 16), k * 16);
+            dc[k * 3] = this._col[i * 3]; dc[k * 3 + 1] = this._col[i * 3 + 1]; dc[k * 3 + 2] = this._col[i * 3 + 2];
+        }
+        this.city.instanceMatrix.needsUpdate = true;
+        this.city.instanceColor.needsUpdate = true;
+    }
+
+    update(time, scale, eye) {
+        // A new near-to-far order every 60 m the camera moves (at most a few
+        // times a second, even at full boost)
+        if (eye && Math.hypot(eye.x - this._sortedAt.x, eye.z - this._sortedAt.y) > RESORT) this._sort(eye.x, eye.z);
         this.beaconMat.uniforms.uTime.value = time;
         this.beaconMat.uniforms.uScale.value = scale;
     }

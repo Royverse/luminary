@@ -62,6 +62,8 @@ export class Environment {
     _buildSky() {
         const sky = new Sky();
         sky.scale.setScalar(10000);
+        // Drawn after the city and the ground, so only the sky you can see is shaded
+        sky.renderOrder = 2;
         const u = sky.material.uniforms;
         u.turbidity.value = 6;
         u.rayleigh.value = 2.2;
@@ -165,6 +167,7 @@ export class Environment {
                 .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance *= 1.1 * cityPower(vGroundXZ);');
         };
         this.ground = new THREE.Mesh(geo, mat);
+        this.ground.renderOrder = 1;                    // after the towers that stand on it
         this.scene.add(this.ground);
     }
 

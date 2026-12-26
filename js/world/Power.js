@@ -22,9 +22,11 @@ export const WAVE_SPEED = 260;          // metres per second
 export const POWER_GLSL = /* glsl */`
 uniform vec4 uPower[${MAX_WAVES}];      // x, z, start time, radius
 uniform float uPowerTime;
+uniform int uPowerCount;                // waves started so far; the rest are skipped
 float cityPower(vec2 xz) {
     float p = 0.0;
     for (int i = 0; i < ${MAX_WAVES}; i++) {
+        if (i >= uPowerCount || p >= 1.0) break;
         vec4 w = uPower[i];
         float reach = min((uPowerTime - w.z) * ${WAVE_SPEED.toFixed(1)}, w.w);
         p = max(p, 1.0 - smoothstep(reach - 90.0, reach, distance(xz, w.xy)));
@@ -37,6 +39,7 @@ export class Power {
         this.uniforms = {
             uPower: { value: Array.from({ length: MAX_WAVES }, () => new THREE.Vector4(0, 0, 1e9, 0)) },
             uPowerTime: { value: 0 },
+            uPowerCount: { value: 0 },
         };
         this.count = 0;
     }
@@ -46,6 +49,7 @@ export class Power {
     light(x, z, radius, delay = 0) {
         const slot = this.uniforms.uPower.value[Math.min(this.count++, MAX_WAVES - 1)];
         slot.set(x, z, this.time + delay, radius);
+        this.uniforms.uPowerCount.value = Math.min(this.count, MAX_WAVES);
     }
 
     /** The whole city, from one point. */

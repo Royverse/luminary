@@ -21,6 +21,7 @@ import { CITY } from './CityGenerator.js';
 const PER_CHAIN = 6, SPACING = 50, RADIUS = 5, COLLECT_RADIUS = 6.5, COMBO_WINDOW = 3.5;
 const MIN_APART = 720, MAX_OUT = 2500;
 const _seg = new THREE.Vector3(), _rel = new THREE.Vector3();
+const _hidden = new THREE.Matrix4().makeScale(0, 0, 0);
 
 const BEAM_VERT = /* glsl */`
     varying vec3 vN; varying vec3 vView; varying float vY;
@@ -49,7 +50,7 @@ export class Collectibles {
         this.rings = [];
         this._prev = null;
 
-        this.geo = new THREE.TorusGeometry(RADIUS, 0.32, 12, 48);
+        this.geo = new THREE.TorusGeometry(RADIUS, 0.32, 8, 40);
         this.mat = new THREE.MeshStandardMaterial({
             color: 0xffcf4a, emissive: 0xffa31a, emissiveIntensity: 2.2, roughness: 0.25, metalness: 0.6,
         });
@@ -59,6 +60,7 @@ export class Collectibles {
         this.beamGeo = new THREE.CylinderGeometry(7, 7, 1400, 20, 1, true).translate(0, 700, 0);
         for (let c = 0; c < state.totalDistricts; c++) this._chain(c);
         state.totalRings = this.rings.length;
+        this._instance();
 
         this.pops = Array.from({ length: 4 }, () => {
             const m = new THREE.Mesh(this.geo, new THREE.MeshBasicMaterial({
@@ -103,13 +105,16 @@ export class Collectibles {
         }
         const chain = { index, rings: [], left: PER_CHAIN, lit: false, fade: 1 };
         path.forEach((pos, i) => {
-            const ring = new THREE.Mesh(this.geo, this.mat);
+            // Rings are drawn together as one instanced mesh (see _instance); each
+            // one here is just where it sits and which way it faces.
+            const ring = new THREE.Object3D();
             ring.position.copy(pos);
             const next = path[i + 1] || pos.clone().multiplyScalar(2).sub(path[i - 1]);
             ring.lookAt(next);
+            ring.updateMatrix();
             ring.userData.active = true;
             ring.userData.chain = chain;
-            this.scene.add(ring);
+            ring.userData.slot = this.rings.length;
             this.rings.push(ring);
             chain.rings.push(ring);
         });
@@ -125,6 +130,15 @@ export class Collectibles {
         chain.beam.frustumCulled = false;
         this.scene.add(chain.beam);
         this.chains.push(chain);
+    }
+
+    /** Every ring in one draw call. A collected ring is scaled to nothing. */
+    _instance() {
+        this.ringMesh = new THREE.InstancedMesh(this.geo, this.mat, this.rings.length);
+        for (const ring of this.rings) this.ringMesh.setMatrixAt(ring.userData.slot, ring.matrix);
+        this.ringMesh.instanceMatrix.needsUpdate = true;
+        this.ringMesh.computeBoundingSphere();
+        this.scene.add(this.ringMesh);
     }
 
     /** A point for a new chain: inside the city, and well apart from the others. */
@@ -168,7 +182,8 @@ export class Collectibles {
             const t = segLen2 > 0 ? clamp(_rel.dot(_seg) / segLen2, 0, 1) : 0;
             if (_rel.addScaledVector(_seg, -t).lengthSq() > COLLECT_RADIUS * COLLECT_RADIUS) continue;
             ring.userData.active = false;
-            ring.visible = false;
+            this.ringMesh.setMatrixAt(ring.userData.slot, _hidden);
+            this.ringMesh.instanceMatrix.needsUpdate = true;
             const chain = ring.userData.chain;
             if (--chain.left === 0) {
                 chain.lit = true;
