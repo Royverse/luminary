@@ -8,8 +8,11 @@
  * aerial camera drifts over it behind the title screen.
  *
  * Quality is adaptive: the engine starts at the device's pixel ratio (capped)
- * with bloom, watches the median frame time, and steps down (pixel ratio, then
- * bloom) until the frame fits. It never steps back up, so it can't oscillate.
+ * with bloom, watches the median frame time, and steps down until the frame
+ * fits, giving up what shows least first: multisampling (barely visible at a
+ * high pixel ratio), then pixel ratio, then bloom. It never steps back up, so
+ * it can't oscillate. Bloom is blurred at half the usual resolution, which
+ * looks the same for a soft glow at a quarter of the cost.
  *
  * @ai-context
  *   OWNS      : renderer, composer, scene, camera, clock; construction order; event wiring
@@ -35,14 +38,17 @@ const _hero = new THREE.Vector3();
 const _look = new THREE.Vector3();
 const DISTRICT_RADIUS = 760;
 
+// msaa: samples for the scene target (touch screens never use it)
 const LEVELS = [
-    { dpr: 2,    bloom: true },
-    { dpr: 1.5,  bloom: true },
-    { dpr: 1.25, bloom: true },
-    { dpr: 1,    bloom: true },
-    { dpr: 1,    bloom: false },
-    { dpr: 0.75, bloom: false },
+    { dpr: 2,    msaa: 0, bloom: true },
+    { dpr: 1.5,  msaa: 2, bloom: true },
+    { dpr: 1.25, msaa: 2, bloom: true },
+    { dpr: 1,    msaa: 4, bloom: true },
+    { dpr: 1,    msaa: 0, bloom: true },
+    { dpr: 1,    msaa: 0, bloom: false },
+    { dpr: 0.75, msaa: 0, bloom: false },
 ];
+const BUDGET = 1 / 50;                   // step down while the median frame is slower than this
 
 export class GameEngine {
     constructor(state, audio, ui, input) {
@@ -53,7 +59,10 @@ export class GameEngine {
         this.flightTime = 0;
 
         const touch = matchMedia('(pointer: coarse)').matches;
-        this.renderer = new THREE.WebGLRenderer({ antialias: !touch, powerPreference: 'high-performance' });
+        this.touch = touch;
+        // No multisampling on the canvas: the scene is drawn into the composer's
+        // target, which multisamples when the quality level asks for it.
+        this.renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
         this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
         this.renderer.toneMappingExposure = 0.85;
         document.body.appendChild(this.renderer.domElement);
@@ -61,9 +70,11 @@ export class GameEngine {
         this.scene = new THREE.Scene();
         this.camera = new THREE.PerspectiveCamera(70, innerWidth / innerHeight, 0.3, 9000);
 
-        this.composer = new EffectComposer(this.renderer, new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: touch ? 0 : 4 }));
+        this.composer = new EffectComposer(this.renderer, new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType }));
         this.composer.addPass(new RenderPass(this.scene, this.camera));
         this.bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.5, 0.45, 1.05);
+        const bloomSize = this.bloom.setSize.bind(this.bloom);
+        this.bloom.setSize = (w, h) => bloomSize(Math.max(1, Math.round(w / 2)), Math.max(1, Math.round(h / 2)));
         this.composer.addPass(this.bloom);
         this.composer.addPass(new OutputPass());
 
@@ -78,6 +89,8 @@ export class GameEngine {
         this.environment = new Environment(this.scene, this.renderer, this.power);
         this.city        = new CityGenerator(this.scene, state, this.power);
         this.rig         = new CharacterRig(this.scene);
+        // The hero is nearest the camera: draw it first so it hides what is behind it
+        this.rig.player.traverse(o => { if (o.isMesh && !o.material.transparent) o.renderOrder = -1; });
         this.animation   = new Animation(state, this.rig, this.scene);
         this.cameraCtl   = new CameraController(this.scene, this.camera, state, this.rig);
         this.collectibles = new Collectibles(this.scene, state, combo => {
@@ -114,11 +127,17 @@ export class GameEngine {
     _applyQuality() {
         const l = LEVELS[this.quality];
         const dpr = Math.min(l.dpr, devicePixelRatio || 1) || 1;
+        const samples = this.touch ? 0 : l.msaa;
+        for (const rt of [this.composer.renderTarget1, this.composer.renderTarget2]) {
+            if (rt.samples !== samples) { rt.samples = samples; rt.dispose(); }
+        }
         this.renderer.setPixelRatio(dpr);
         this.renderer.setSize(innerWidth, innerHeight);
         this.composer.setPixelRatio(dpr);
         this.composer.setSize(innerWidth, innerHeight);
         this.bloom.enabled = l.bloom;
+        // With nothing to post-process, draw straight to the canvas
+        this._direct = !l.bloom && samples === 0;
         this.camera.aspect = innerWidth / innerHeight;
         this.camera.updateProjectionMatrix();
     }
@@ -130,7 +149,7 @@ export class GameEngine {
         if (this._frameTimes.length < 50) return;
         const median = this._frameTimes.sort((a, b) => a - b)[25];
         this._frameTimes.length = 0;
-        if (median > 1 / 45) {
+        if (median > BUDGET) {
             this.quality++;
             this._applyQuality();
             this._warmup = 1;
@@ -183,12 +202,12 @@ export class GameEngine {
         this.power.update(dt);
         const scale = this.renderer.domElement.height / (2 * Math.tan(THREE.MathUtils.degToRad(this.camera.fov) / 2));
         this.environment.update(hero, this.time, scale);
-        this.city.update(this.time, scale);
+        this.city.update(this.time, scale, this.camera.position);
     }
 
     _render(dt) {
         this._watchQuality(dt);
-        if (this.bloom.enabled) this.composer.render(dt);
+        if (!this._direct) this.composer.render(dt);
         else this.renderer.render(this.scene, this.camera);
     }
 

@@ -32,7 +32,13 @@ Ten chains of six rings (`state.totalDistricts`), one beam per dark chain;
 finishing a chain calls `GameEngine._districtLit` → a 760 m wave; the last one
 lights everything and shows the finale (best time in `luminary_best_city`).
 The engine is built at page load and runs `attract()` behind the title; its seed
-is also the room name for a hosted race. Quality steps down by median frame time.
+is also the room name for a hosted race. Quality steps down by median frame time
+(multisampling first, then pixel ratio, then bloom; bloom blurs at half resolution).
+
+Draw cost: all towers are one instanced mesh, re-sorted near-to-far every 60 m
+the camera moves (`CityGenerator._sort`) so early depth rejection skips hidden
+walls; tower power is evaluated per vertex; the ground and sky draw after the
+towers (renderOrder 1, 2) and the hero first (-1); rings are one instanced mesh.
 
 ## Frame loop (`GameEngine._frame`)
 
